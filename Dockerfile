@@ -13,10 +13,8 @@ RUN pip3 install -r requirements.txt
 
 COPY . .
 
-# Expose ports for FastAPI (8000) and Streamlit (7860 - default HF Space port)
-EXPOSE 8000
+# Expose only the primary port for HF Space
 EXPOSE 7860
 
-# Command to run both FastAPI and Streamlit
-# We use & to run FastAPI in background and streamlit in foreground
-CMD uvicorn main:app --host 0.0.0.0 --port 8000 & streamlit run app.py --server.port 7860 --server.address 0.0.0.0
+# Run FastAPI on the primary port
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "7860"]

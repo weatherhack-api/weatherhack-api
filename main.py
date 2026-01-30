@@ -19,10 +19,19 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     weatherstack_access_key: str = "test"
 
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        extra="ignore",
+        env_prefix="",  # Ensure it picks up bare env vars
+    )
 
 
 settings = Settings()
+
+# Debug log for key loading (masked)
+print(
+    f"DEBUG: Key loaded: {settings.weatherstack_access_key[:4]}...{settings.weatherstack_access_key[-4:]}"
+)
 
 
 def validate_key(access_key: str):
@@ -212,6 +221,199 @@ async def autocomplete_location(access_key: str, query: str):
     return AutocompleteResponse(
         request={"query": query, "type": "City"}, locations=suggestions
     )
+
+
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+
+@app.get("/", include_in_schema=False)
+async def root():
+    return RedirectResponse(url="/dashboard")
+
+
+@app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
+async def dashboard():
+    return """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Weatherhack API | Dashboard</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #3b82f6;
+            --primary-dark: #1e40af;
+            --bg-gradient: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+            --glass: rgba(255, 255, 255, 0.05);
+            --glass-border: rgba(255, 255, 255, 0.1);
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background: var(--bg-gradient);
+            color: white;
+            min-height: 100vh;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 2rem;
+        }
+        .container {
+            max-width: 900px;
+            width: 100%;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 3rem;
+        }
+        .header h1 {
+            font-size: 3rem;
+            margin-bottom: 0.5rem;
+            background: linear-gradient(to right, #60a5fa, #a855f7);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .card {
+            background: var(--glass);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            border-radius: 1.5rem;
+            padding: 2rem;
+            margin-bottom: 2rem;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+        }
+        .input-group {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+            flex-wrap: wrap;
+        }
+        input, select {
+            background: rgba(0,0,0,0.2);
+            border: 1px solid var(--glass-border);
+            color: white;
+            padding: 0.75rem 1rem;
+            border-radius: 0.75rem;
+            font-size: 1rem;
+            flex: 1;
+            min-width: 200px;
+        }
+        button {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 0.75rem 2rem;
+            border-radius: 0.75rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        button:hover {
+            background: var(--primary-dark);
+            transform: translateY(-2px);
+        }
+        pre {
+            background: #000;
+            padding: 1rem;
+            border-radius: 1rem;
+            overflow-x: auto;
+            max-height: 400px;
+            border: 1px solid var(--glass-border);
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+        .stat {
+            background: rgba(255,255,255,0.03);
+            padding: 1.5rem;
+            border-radius: 1rem;
+            text-align: center;
+        }
+        .stat h3 { margin: 0; color: #94a3b8; font-size: 0.875rem; text-transform: uppercase; letter-spacing: 0.05em; }
+        .stat p { margin: 0.5rem 0 0; font-size: 1.5rem; font-weight: 700; }
+        .badge { display: inline-block; padding: 0.25rem 0.5rem; border-radius: 0.5rem; background: var(--primary); font-size: 0.75rem; font-weight: 700; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🌤️ Weatherhack API</h1>
+            <p>Premium, Zero-Cost Weather Infrastructure</p>
+        </div>
+
+        <div class="card">
+            <h3>🔑 API Configuration</h3>
+            <div class="input-group">
+                <input type="password" id="access_key" placeholder="Enter Access Key" value="b55a6ab9aec1ab156c0b46f0a9ef93dd">
+                <input type="text" id="query" placeholder="City or Lat,Lon" value="Monticello, Indiana">
+                <select id="units">
+                    <option value="m">Metric</option>
+                    <option value="f">Fahrenheit</option>
+                    <option value="s">Scientific</option>
+                </select>
+            </div>
+            <button onclick="fetchWeather()">Fetch Current Weather</button>
+        </div>
+
+        <div id="results" style="display:none;">
+            <div class="card">
+                <div class="grid" id="stats-grid"></div>
+                <h3>📜 API Response</h3>
+                <pre id="json-output"></pre>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        async function fetchWeather() {
+            const key = document.getElementById('access_key').value;
+            const query = document.getElementById('query').value;
+            const units = document.getElementById('units').value;
+            const btn = document.querySelector('button');
+            
+            btn.innerText = 'Loading...';
+            btn.disabled = true;
+
+            try {
+                const url = `/current?access_key=${key}&query=${query}&units=${units}`;
+                const res = await fetch(url);
+                const data = await res.json();
+
+                document.getElementById('results').style.display = 'block';
+                document.getElementById('json-output').innerText = JSON.stringify(data, null, 2);
+
+                if (data.current) {
+                    const stats = [
+                        { label: 'Temperature', val: `${data.current.temperature}°` },
+                        { label: 'Condition', val: data.current.weather_descriptions[0] },
+                        { label: 'Wind Speed', val: `${data.current.wind_speed} ${units === 'f' ? 'mph' : 'km/h'}` },
+                        { label: 'Air Quality (PM2.5)', val: data.current.air_quality ? data.current.air_quality.pm2_5 : 'N/A' }
+                    ];
+                    document.getElementById('stats-grid').innerHTML = stats.map(s => `
+                        <div class="stat">
+                            <h3>${s.label}</h3>
+                            <p>${s.val}</p>
+                        </div>
+                    `).join('');
+                } else {
+                    document.getElementById('stats-grid').innerHTML = '<div class="stat"><p style="color:#f87171;">API Error: ' + (data.error ? data.error.info : 'Unknown error') + '</p></div>';
+                }
+            } catch (e) {
+                alert('Connection failure. Make sure the API is accessible.');
+            } finally {
+                btn.innerText = 'Fetch Current Weather';
+                btn.disabled = false;
+            }
+        }
+    </script>
+</body>
+</html>
+    """
 
 
 if __name__ == "__main__":
