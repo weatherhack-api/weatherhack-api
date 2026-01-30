@@ -13,6 +13,12 @@ from models.weather_models import (
 
 app = FastAPI(title="Weatherstack-Compatible API")
 
+
+@app.get("/health", include_in_schema=False)
+async def health():
+    return {"status": "ok", "message": "Weatherhack API is live"}
+
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
