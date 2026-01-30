@@ -13,12 +13,20 @@ from models.weather_models import (
 
 app = FastAPI(title="Weatherstack-Compatible API")
 
-# Mock Access Key for initial development
-VALID_ACCESS_KEYS = ["abc123", "test"]
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    weatherstack_access_key: str = "test"
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+
+settings = Settings()
 
 
 def validate_key(access_key: str):
-    if access_key not in VALID_ACCESS_KEYS:
+    if access_key != settings.weatherstack_access_key:
         return ErrorResponse(
             success=False,
             error=ErrorDetail(
