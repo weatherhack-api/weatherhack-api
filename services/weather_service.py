@@ -2,6 +2,8 @@ import httpx
 import asyncio
 from datetime import datetime
 from typing import Optional, Dict, Any, List
+from async_lru import alru_cache
+from services.api_client import get_client
 from models.weather_models import CurrentWeatherModel, AstroModel, AirQualityModel
 from utils.conversions import (
     convert_temperature,
@@ -37,6 +39,7 @@ WMO_TO_WEATHERSTACK = {
 AIR_QUALITY_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
 
 
+@alru_cache(maxsize=100, ttl=300)
 async def fetch_current_weather(
     lat: float, lon: float, unit: str = "m"
 ) -> CurrentWeatherModel:
@@ -55,13 +58,15 @@ async def fetch_current_weather(
         "timezone": "auto",
     }
 
-    async with httpx.AsyncClient() as client:
-        weather_res, aq_res = await asyncio.gather(
-            client.get(OPEN_METEO_URL, params=params),
-            client.get(AIR_QUALITY_URL, params=aq_params),
-        )
 
-        if weather_res.status_code == 200:
+    client = get_client()
+
+    weather_res, aq_res = await asyncio.gather(
+        client.get(OPEN_METEO_URL, params=params),
+        client.get(AIR_QUALITY_URL, params=aq_params),
+    )
+
+    if weather_res.status_code == 200:
             data = weather_res.json()
             current = data["current"]
             daily = data.get("daily", {})
@@ -154,6 +159,7 @@ def get_wind_dir(degrees: float) -> str:
     return directions[idx]
 
 
+@alru_cache(maxsize=100, ttl=300)
 async def fetch_weather_forecast(
     lat: float, lon: float, days: int, unit: str = "m"
 ) -> Dict[str, Any]:
@@ -167,9 +173,10 @@ async def fetch_weather_forecast(
         "timezone": "auto",
     }
 
-    async with httpx.AsyncClient() as client:
-        response = await client.get(OPEN_METEO_URL, params=params)
-        if response.status_code == 200:
+
+    client = get_client()
+    response = await client.get(OPEN_METEO_URL, params=params)
+    if response.status_code == 200:
             data = response.json()
             daily = data["daily"]
 
@@ -217,6 +224,7 @@ async def fetch_weather_forecast(
 HISTORICAL_API_URL = "https://archive-api.open-meteo.com/v1/archive"
 
 
+@alru_cache(maxsize=100, ttl=300)
 async def fetch_historical_weather(
     lat: float, lon: float, date: str, unit: str = "m"
 ) -> Dict[str, Any]:
@@ -231,9 +239,10 @@ async def fetch_historical_weather(
         "timezone": "auto",
     }
 
-    async with httpx.AsyncClient() as client:
-        response = await client.get(HISTORICAL_API_URL, params=params)
-        if response.status_code == 200:
+
+    client = get_client()
+    response = await client.get(HISTORICAL_API_URL, params=params)
+    if response.status_code == 200:
             data = response.json()
             daily = data["daily"]
 

@@ -11,7 +11,9 @@ from models.weather_models import (
     RequestModel,
 )
 
-app = FastAPI(title="Weatherstack-Compatible API")
+from services.api_client import lifespan
+
+app = FastAPI(title="Weatherstack-Compatible API", lifespan=lifespan)
 
 
 @app.get("/health", include_in_schema=False)
