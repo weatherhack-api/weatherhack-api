@@ -1,5 +1,6 @@
 import httpx
 import asyncio
+import os
 from datetime import datetime
 from typing import Optional, Dict, Any, List
 from async_lru import alru_cache
@@ -37,6 +38,63 @@ WMO_TO_WEATHERSTACK = {
 
 
 AIR_QUALITY_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
+WEATHERSTACK_API_URL = "http://api.weatherstack.com"
+
+
+@alru_cache(maxsize=100, ttl=86400)  # Cache for 24 hours since astro data doesn't change frequently
+async def fetch_astro_from_weatherstack(
+    lat: float, lon: float, date: str
+) -> Optional[AstroModel]:
+    """Fetch astronomical data from Weatherstack API."""
+    # Load API key from environment (checks both os.environ and .env file)
+    api_key = os.getenv("WEATHERSTACK_ACCESS_KEY")
+    if not api_key:
+        # Fallback to loading from .env file directly
+        try:
+            from dotenv import load_dotenv
+            load_dotenv()
+            api_key = os.getenv("WEATHERSTACK_ACCESS_KEY")
+        except:
+            pass
+
+    if not api_key:
+        return None
+
+    params = {
+        "access_key": api_key,
+        "query": f"{lat},{lon}",
+        "historical_date": date,
+    }
+
+    try:
+        client = get_client()
+        response = await client.get(f"{WEATHERSTACK_API_URL}/historical", params=params)
+
+        if response.status_code == 200:
+            data = response.json()
+            historical = data.get("historical", {})
+            day_data = historical.get(date, {})
+            astro_data = day_data.get("astro", {})
+
+            if astro_data:
+                return AstroModel(
+                    sunrise=astro_data.get("sunrise", "Unknown"),
+                    sunset=astro_data.get("sunset", "Unknown"),
+                    moonrise=astro_data.get("moonrise", "Unknown"),
+                    moonset=astro_data.get("moonset", "Unknown"),
+                    moon_phase=astro_data.get("moon_phase", "Unknown"),
+                    moon_illumination=int(astro_data.get("moon_illumination", 0)),
+                )
+            else:
+                print(f"Debug - Weatherstack response missing astro data. Response: {data}")
+        else:
+            print(f"Debug - Weatherstack API returned status {response.status_code}: {response.text}")
+    except Exception as e:
+        print(f"Error fetching Weatherstack astro data: {e}")
+        import traceback
+        traceback.print_exc()
+
+    return None
 
 
 @alru_cache(maxsize=100, ttl=300)
@@ -91,20 +149,26 @@ async def fetch_current_weather(
                 current["weather_code"], (113, "Clear")
             )
 
-            # Astro data (simplified for current response)
+            # Astro data from Weatherstack
             astro = None
             if daily:
-                astro = AstroModel(
-                    sunrise=datetime.fromisoformat(daily["sunrise"][0]).strftime(
-                        "%I:%M %p"
-                    ),
-                    sunset=datetime.fromisoformat(daily["sunset"][0]).strftime(
-                        "%I:%M %p"
-                    ),
-                    moonrise="Unknown",
-                    moonset="Unknown",
-                    moon_illumination=0,
-                )
+                current_date = datetime.fromisoformat(current["time"]).strftime("%Y-%m-%d")
+                astro = await fetch_astro_from_weatherstack(lat, lon, current_date)
+
+                # Fallback to Open-Meteo sunrise/sunset if Weatherstack fails
+                if not astro:
+                    astro = AstroModel(
+                        sunrise=datetime.fromisoformat(daily["sunrise"][0]).strftime(
+                            "%I:%M %p"
+                        ),
+                        sunset=datetime.fromisoformat(daily["sunset"][0]).strftime(
+                            "%I:%M %p"
+                        ),
+                        moonrise="Unknown",
+                        moonset="Unknown",
+                        moon_phase="Unknown",
+                        moon_illumination=0,
+                    )
 
             return CurrentWeatherModel(
                 observation_time=datetime.fromisoformat(current["time"]).strftime(
@@ -187,10 +251,12 @@ async def fetch_weather_forecast(
                     daily["weather_code"][i], (113, "Clear")
                 )
 
-                forecast_data[date_str] = HistoricalDayModel(
-                    date=date_str,
-                    date_epoch=int(datetime.fromisoformat(date_str).timestamp()),
-                    astro=AstroModel(
+                # Fetch complete astro data from Weatherstack
+                astro = await fetch_astro_from_weatherstack(lat, lon, date_str)
+
+                # Fallback to Open-Meteo if Weatherstack fails
+                if not astro:
+                    astro = AstroModel(
                         sunrise=datetime.fromisoformat(daily["sunrise"][i]).strftime(
                             "%I:%M %p"
                         ),
@@ -199,8 +265,14 @@ async def fetch_weather_forecast(
                         ),
                         moonrise="Unknown",
                         moonset="Unknown",
+                        moon_phase="Unknown",
                         moon_illumination=0,
-                    ),
+                    )
+
+                forecast_data[date_str] = HistoricalDayModel(
+                    date=date_str,
+                    date_epoch=int(datetime.fromisoformat(date_str).timestamp()),
+                    astro=astro,
                     mintemp=convert_temperature(daily["temperature_2m_min"][i], unit),
                     maxtemp=convert_temperature(daily["temperature_2m_max"][i], unit),
                     avgtemp=convert_temperature(
@@ -253,10 +325,12 @@ async def fetch_historical_weather(
                     daily["weather_code"][0], (113, "Clear")
                 )
 
-                historical_data[date_str] = HistoricalDayModel(
-                    date=date_str,
-                    date_epoch=int(datetime.fromisoformat(date_str).timestamp()),
-                    astro=AstroModel(
+                # Fetch complete astro data from Weatherstack
+                astro = await fetch_astro_from_weatherstack(lat, lon, date_str)
+
+                # Fallback to Open-Meteo if Weatherstack fails
+                if not astro:
+                    astro = AstroModel(
                         sunrise=datetime.fromisoformat(daily["sunrise"][0]).strftime(
                             "%I:%M %p"
                         ),
@@ -265,8 +339,14 @@ async def fetch_historical_weather(
                         ),
                         moonrise="Unknown",
                         moonset="Unknown",
+                        moon_phase="Unknown",
                         moon_illumination=0,
-                    ),
+                    )
+
+                historical_data[date_str] = HistoricalDayModel(
+                    date=date_str,
+                    date_epoch=int(datetime.fromisoformat(date_str).timestamp()),
+                    astro=astro,
                     mintemp=convert_temperature(daily["temperature_2m_min"][0], unit),
                     maxtemp=convert_temperature(daily["temperature_2m_max"][0], unit),
                     avgtemp=convert_temperature(

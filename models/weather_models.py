@@ -26,6 +26,7 @@ class AstroModel(BaseModel):
     sunset: str
     moonrise: str
     moonset: str
+    moon_phase: str
     moon_illumination: int
 
 
